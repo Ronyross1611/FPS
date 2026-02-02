@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clean FPS Game</title>
+<style>
+html, body, canvas {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #87ceeb;
+  cursor: none;
+  font-family: Arial, sans-serif;
+}
+#crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  margin-top: -5px;
+  border: 2px solid white;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 10;
+}
+#blocker {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 22px;
+  cursor: pointer;
+  z-index: 20;
+  text-align: center;
+  padding: 20px;
+}
+#ui {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#health-container {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#health-bar-container {
+  width: 200px;
+  height: 25px;
+  background: #333;
+  border: 2px solid #fff;
+}
+#health-bar { height: 100%; width: 100%; background: #0f0; }
+#ammo { color: #fff; font-size: 16px; }
+#equipment {
+  position: fixed;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 20px;
+}
+</style>
+</head>
+<body>
+<div id="blocker">CLICK TO START</div>
+<div id="crosshair"></div>
+<div id="ui">
+  <div id="health-container">
+    <div id="ammo">Ammo: 30/30</div>
+    <div id="health-bar-container"><div id="health-bar"></div></div>
+  </div>
+  <div id="equipment">
+    <span>Pistol</span>
+    <span>Knife</span>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/PointerLockControls.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// LIGHT
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1.2));
+const dir = new THREE.DirectionalLight(0xffffff,0.8);
+dir.position.set(-50,100,-50);
+scene.add(dir);
+
+// FLOOR
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200), new THREE.MeshStandardMaterial({color:0x3cb043}));
+floor.rotation.x = -Math.PI/2;
+scene.add(floor);
+
+// POINTERLOCK
+const controls = new THREE.PointerLockControls(camera, document.body);
+document.getElementById('blocker').addEventListener('click', ()=> controls.lock());
+controls.addEventListener('lock', ()=> document.getElementById('blocker').style.display='none');
+controls.addEventListener('unlock', ()=> document.getElementById('blocker').style.display='flex');
+scene.add(controls.getObject());
+
+// PLAYER BODY + ARM + GUN
+const player = new THREE.Group();
+controls.getObject().add(player);
+const body = new THREE.Mesh(new THREE.BoxGeometry(0.5,1.5,0.3), new THREE.MeshStandardMaterial({color:0x0077ff}));
+body.position.y = 0.75; player.add(body);
+const arm = new THREE.Group(); arm.position.set(0.25,1.2,-0.2); player.add(arm);
+const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,0.4), new THREE.MeshStandardMaterial({color:0x333333}));
+gun.position.set(0,0,-0.3); arm.add(gun);
+
+// TARGETS
+const targets = [];
+for(let i=0;i<20;i++){
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,1,16), new THREE.MeshStandardMaterial({color:0xff3333}));
+  cyl.position.set((Math.random()-0.5)*80,0.5,(Math.random()-0.5)*80);
+  scene.add(cyl); targets.push(cyl);
+}
+
+// MOVEMENT
+const keys = {w:false,a:false,s:false,d:false,shift:false};
+document.addEventListener('keydown',e=>{if(e.code==='KeyW') keys.w=true;if(e.code==='KeyA') keys.a=true;if(e.code==='KeyS') keys.s=true;if(e.code==='KeyD') keys.d=true;if(e.code==='ShiftLeft') keys.shift=true;});
+document.addEventListener('keyup',e=>{if(e.code==='KeyW') keys.w=false;if(e.code==='KeyA') keys.a=false;if(e.code==='KeyS') keys.s=false;if(e.code==='KeyD') keys.d=false;if(e.code==='ShiftLeft') keys.shift=false;});
+
+let velocity = new THREE.Vector3();
+const clock = new THREE.Clock();
+const walkSpeed=2.5, runSpeed=5;
+
+// SHOOTING
+let ammo=30,maxAmmo=30;
+const raycaster = new THREE.Raycaster();
+document.addEventListener('mousedown', ()=>{
+  if(ammo<=0) return;
+  raycaster.setFromCamera({x:0,y:0}, camera);
+  const hits = raycaster.intersectObjects(targets);
+  if(hits.length){
+    const hit = hits[0].object;
+    scene.remove(hit);
+    targets.splice(targets.indexOf(hit),1);
+  }
+  ammo--; document.getElementById('ammo').innerText = `Ammo: ${ammo}/${maxAmmo}`;
+  // recoil animation
+  const initZ = gun.position.z;
+  let start = performance.now();
+  const recoilDist=0.1, recoilDur=100;
+  function recoil(){
+    let t = performance.now()-start;
+    if(t<recoilDur){
+      gun.position.z = initZ - recoilDist*(1-Math.cos((t/recoilDur)*Math.PI))/2;
+      requestAnimationFrame(recoil);
+    } else gun.position.z = initZ;
+  }
+  recoil();
+});
+
+// ANIMATE LOOP
+function animate(){
+  requestAnimationFrame(animate);
+  let delta = clock.getDelta();
+  let speed = keys.shift ? walkSpeed : runSpeed;
+  let moveForward = keys.w ? 1 : keys.s ? -1 : 0;
+  let moveRight = keys.d ? 1 : keys.a ? -1 : 0;
+
+  const yaw = controls.getObject().rotation.y;
+  const forward = new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw));
+  const right = new THREE.Vector3(Math.sin(yaw+Math.PI/2),0,-Math.cos(yaw+Math.PI/2));
+
+  controls.getObject().position.addScaledVector(forward, moveForward*speed*delta);
+  controls.getObject().position.addScaledVector(right, moveRight*speed*delta);
+
+  renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
